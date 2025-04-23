@@ -42,6 +42,13 @@ application.register('{{name}}', class extends Stimulus.Controller {
 
 	//Label uses data-label attribute, then textContent, then name
 	getLabel(elem) {
+
+		// If obj is a string, try to select the element
+		if ( typeof elem === "string" ) {
+			elem = document.querySelector(elem);
+		}
+
+		if ( !elem ) return null;
 		
 		if ( elem.hasAttribute(`data-$(this.identifier)-label`) ) {
 			return elem.getAttribute("data-$(this.identifier)-label").trim();
@@ -61,6 +68,13 @@ application.register('{{name}}', class extends Stimulus.Controller {
 	//Name uses data-name attribute, then data-value, then textContent
 	getName(elem) {
 
+		// If obj is a string, try to select the element
+		if ( typeof elem === "string" ) {
+			elem = document.querySelector(elem);
+		}
+
+		if ( !elem ) return null;
+
 		if ( elem.hasAttribute(`data-$(this.identifier)-name`) ) {
 			return elem.getAttribute("data-$(this.identifier)-name").trim();
 		} else if ( elem.hasAttribute("data-name") ) {
@@ -76,6 +90,14 @@ application.register('{{name}}', class extends Stimulus.Controller {
 
 	//Value uses data-value attribute, then textContent
 	getValue(elem) {
+
+		// If obj is a string, try to select the element
+		if ( typeof elem === "string" ) {
+			elem = document.querySelector(elem);
+		}
+
+		if ( !elem ) return null;
+
 		var result = "";
 		var datas = elem.getElementsByTagName("data");
 		var inputs = elem.getElementsByTagName("input");
