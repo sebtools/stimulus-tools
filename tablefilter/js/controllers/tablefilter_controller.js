@@ -229,7 +229,7 @@ application.register('tablefilter', class extends Stimulus.Controller {
 		rowElement.setAttribute('data-tablefilter-show', normalizedState);
 		result.changed = true;
 
-		this._filter();
+		this.filter();
 
 		return result;
 	}
