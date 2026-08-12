@@ -193,6 +193,17 @@ application.register('tablefilter', class extends Stimulus.Controller {
 
 		//Loop through the rows and hide the ones that don't match the filter
 		rows.forEach(row => {
+			// If the row has a data-tablefilter-show attribute, then show or hide it based on that
+			let rowShow = (row.getAttribute('data-tablefilter-show') || '').trim().toLowerCase();
+			if ( rowShow === 'always' ) {
+				row.hidden = false;
+				return;
+			}
+			if ( rowShow === 'never' ) {
+				row.hidden = true;
+				return;
+			}
+
 			let shouldHide = aFilters.some(filter => {
 				//If the filter doesn't have a column index, then don't filter
 				if ( !filter.hasOwnProperty('colidx') ) return false;
