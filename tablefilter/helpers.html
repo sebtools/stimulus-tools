@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<link rel="stylesheet" type="text/css" href="../theme.css">
+	<script src="helpers.js"></script>
+	<title>Table Filter: Row Helper Methods</title>
+</head>
+<body>
+
+	<p>This demo shows calling showRow, hideRow, and clearRowShowState on specific rows.</p>
+	<p>Rows marked with always or never are protected and will not be changed by these helper methods.</p>
+
+	<div data-controller="tablefilter" id="tablefilter-demo">
+		<label for="thing-filter">Filter Thing:</label>
+		<input id="thing-filter" type="text" data-tablefilter-target="filter" data-tablefilter-colname="thing" placeholder="Type to filter">
+
+		<div>
+			<label for="row-select">Row:</label>
+			<select id="row-select">
+				<option value="1">Row 1 (normal)</option>
+				<option value="2">Row 2 (always)</option>
+				<option value="3">Row 3 (never)</option>
+				<option value="4">Row 4 (normal)</option>
+				<option value="5">Row 5 (normal)</option>
+			</select>
+			<button type="button" id="btn-show">showRow</button>
+			<button type="button" id="btn-hide">hideRow</button>
+			<button type="button" id="btn-clear">clearRowShowState</button>
+		</div>
+
+		<p id="result" aria-live="polite"></p>
+
+		<table>
+			<caption>Table Filter Helper Method Demo</caption>
+			<thead>
+				<tr>
+					<th>Row</th>
+					<th data-tablefilter-colname="thing">Thing</th>
+					<th>Show Attribute</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr data-row="1">
+					<td>1</td>
+					<td>Shoe</td>
+					<td class="state-cell"></td>
+				</tr>
+				<tr data-row="2" data-tablefilter-show="always">
+					<td>2</td>
+					<td>Twine</td>
+					<td class="state-cell"></td>
+				</tr>
+				<tr data-row="3" data-tablefilter-show="never">
+					<td>3</td>
+					<td>Thread</td>
+					<td class="state-cell"></td>
+				</tr>
+				<tr data-row="4">
+					<td>4</td>
+					<td>Rope</td>
+					<td class="state-cell"></td>
+				</tr>
+				<tr data-row="5">
+					<td>5</td>
+					<td>Yarn</td>
+					<td class="state-cell"></td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+
+	<script src="../js/stimulus.js"></script>
+	<script src="../js/app.js"></script>
+	<script src="js/controllers/tablefilter_controller.js"></script>
+
+</body>
+</html>

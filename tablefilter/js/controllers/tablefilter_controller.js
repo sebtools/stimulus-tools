@@ -20,6 +20,8 @@ application.register('tablefilter', class extends Stimulus.Controller {
 
 		this.dispatch("connected");
 
+		this._filter();
+
 	}
 
 	disconnect() {
@@ -181,6 +183,82 @@ application.register('tablefilter', class extends Stimulus.Controller {
 		return aFilters;
 	}
 
+	setRowShowState(row, state = null) {
+		let result = {
+			changed: false,
+			reason: 'updated'
+		};
+
+		let rowElement = this._getRowElement(row);
+
+		if ( !rowElement ) {
+			result.reason = 'not-found';
+			return result;
+		}
+
+		let normalizedState = null;
+		if ( typeof state === 'string' ) {
+			normalizedState = state.trim().toLowerCase();
+		}
+
+		if ( normalizedState !== null && normalizedState !== 'show' && normalizedState !== 'hide' ) {
+			result.reason = 'invalid-state';
+			return result;
+		}
+
+		let currentValue = (rowElement.getAttribute('data-tablefilter-show') || '').trim().toLowerCase();
+		if ( currentValue === 'always' || currentValue === 'never' ) {
+			result.reason = 'protected';
+			return result;
+		}
+
+		if ( normalizedState === null ) {
+			result.changed = rowElement.hasAttribute('data-tablefilter-show');
+			rowElement.removeAttribute('data-tablefilter-show');
+			if ( !result.changed ) {
+				result.reason = 'unchanged';
+			}
+			return result;
+		}
+
+		if ( currentValue === normalizedState ) {
+			result.reason = 'unchanged';
+			return result;
+		}
+
+		rowElement.setAttribute('data-tablefilter-show', normalizedState);
+		result.changed = true;
+
+		this._filter();
+
+		return result;
+	}
+
+	showRow(row) {
+		return this.setRowShowState(row, 'show');
+	}
+
+	hideRow(row) {
+		return this.setRowShowState(row, 'hide');
+	}
+
+	clearRowShowState(row) {
+		return this.setRowShowState(row, null);
+	}
+
+	_getRowElement(row) {
+		if ( row instanceof HTMLTableRowElement ) {
+			return row;
+		}
+
+		if ( Number.isInteger(row) ) {
+			let rows = this.tableTarget.querySelectorAll('tbody tr');
+			return rows[row] || null;
+		}
+
+		return null;
+	}
+
 	//Private methods
 
 	_filter() {
@@ -195,11 +273,11 @@ application.register('tablefilter', class extends Stimulus.Controller {
 		rows.forEach(row => {
 			// If the row has a data-tablefilter-show attribute, then show or hide it based on that
 			let rowShow = (row.getAttribute('data-tablefilter-show') || '').trim().toLowerCase();
-			if ( rowShow === 'always' ) {
+			if ( rowShow === 'always' || rowShow === 'show' ) {
 				row.hidden = false;
 				return;
 			}
-			if ( rowShow === 'never' ) {
+			if ( rowShow === 'never' || rowShow === 'hide' ) {
 				row.hidden = true;
 				return;
 			}
