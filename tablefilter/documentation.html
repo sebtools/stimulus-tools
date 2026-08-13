@@ -483,6 +483,21 @@
 					<p>If the row is protected by an existing always or never override, the attribute is left intact and the method returns reason="protected".</p>
 				</td>
 			</tr>
+			<tr>
+				<td>setRowShown(row, isShown, options)</td>
+				<td>{ changed: boolean, reason: string }</td>
+				<td>
+					<p>row: a table row element, a child element of a row, or a row index</p>
+					<p>isShown: boolean</p>
+					<p>options.uncheckedMode: "clear" or "hide" (default "clear")</p>
+				</td>
+				<td></td>
+				<td>
+					<p>Convenience method for checkbox or toggle-style row visibility.</p>
+					<p>true maps to data-tablefilter-show="show"; false removes the attribute by default or uses "hide" if uncheckedMode is set to "hide".</p>
+					<p>Rows already marked always or never are still protected.</p>
+				</td>
+			</tr>
 		</tbody>
 	</table>
 

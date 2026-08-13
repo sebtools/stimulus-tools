@@ -246,6 +246,20 @@ application.register('tablefilter', class extends Stimulus.Controller {
 		return this.setRowShowState(row, null);
 	}
 
+	setRowShown(row, isShown, options = {}) {
+		let uncheckedMode = options.uncheckedMode || 'clear';
+		
+		if ( isShown === true ) {
+			return this.setRowShowState(row, 'show');
+		}
+
+		if ( uncheckedMode === 'hide' ) {
+			return this.setRowShowState(row, 'hide');
+		}
+
+		return this.setRowShowState(row, null);
+	}
+
 	getRowElement(row) {
 		if ( row instanceof HTMLTableRowElement ) {
 			return row;
