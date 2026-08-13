@@ -189,7 +189,7 @@ application.register('tablefilter', class extends Stimulus.Controller {
 			reason: 'updated'
 		};
 
-		let rowElement = this._getRowElement(row);
+		let rowElement = this.getRowElement(row);
 
 		if ( !rowElement ) {
 			result.reason = 'not-found';
@@ -246,9 +246,16 @@ application.register('tablefilter', class extends Stimulus.Controller {
 		return this.setRowShowState(row, null);
 	}
 
-	_getRowElement(row) {
+	getRowElement(row) {
 		if ( row instanceof HTMLTableRowElement ) {
 			return row;
+		}
+
+		if ( row instanceof Element ) {
+			let rowElement = row.closest('tr');
+			if ( rowElement && this.tableTarget.contains(rowElement) ) {
+				return rowElement;
+			}
 		}
 
 		if ( Number.isInteger(row) ) {
