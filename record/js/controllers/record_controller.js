@@ -63,26 +63,20 @@ application.register('record', class extends Stimulus.Controller {
 
 	// Set up before and listeners for a single field
 	initializeField(field) {
-		this.#setBeforeValue(field);
-		this.#setupFieldListener(field);
+
+		//Set up before value
+		field.setAttribute('data-record-before', this.getFieldValue(field));
+
+		//Set field listener
+		this.#getFieldEvents(field).forEach(eventType => {
+			field.addEventListener(eventType, (e) => {
+				//this.handleFieldChange(field, e);
+				this.handleFieldEvent(e);
+			});
+		});
+
 	}
 
-		#setBeforeValue(field) {
-			field.setAttribute('data-record-before', this.getFieldValue(field));
-		}
-
-		#setupFieldListener(field) {
-			const events = this.#getFieldEvents(field);
-
-			events.forEach(eventType => {
-				field.addEventListener(eventType, (e) => {
-					//this.handleFieldChange(field, e);
-					this.handleFieldEvent(e);
-				});
-			});
-
-		}
-	
 	add() {
 		this.insertRecordElement(this.element);
 	}
@@ -97,20 +91,15 @@ application.register('record', class extends Stimulus.Controller {
 
 		// Escape should just revert the value
 		if ( event.key === 'Escape' ) {
-			const beforeValue = field.getAttribute('data-record-before');
 			// Revert to before value on Escape
-			this.setFieldValue(field, beforeValue);
-			//field.blur();
+			this.setFieldValue(field, field.getAttribute('data-record-before'));
+
 			return;
 		}
 
 		// input, change, blur, Enter key should trigger change handling
 		if (
-			event.type === 'input'
-			||
-			event.type === 'change'
-			||
-			event.type === 'blur'
+			['input', 'change', 'blur'].includes(event.type)
 			||
 			(
 				event.type === 'keydown'
@@ -332,8 +321,8 @@ application.register('record', class extends Stimulus.Controller {
 		if ( !this.shouldMaintainAddRecord(tableElement) ) {
 			return;
 		}
-		const emptyRecord = tableElement.querySelector('[data-record-id=""]');
-		if ( !emptyRecord ) {
+
+		if ( !tableElement.querySelector('[data-record-id=""]') ) {
 			// Create a new record element (will by default be created relative to this.element)
 			const newEl = this.insertRecordElement(elem);
 			// If caller provided a different root/container, move the new element into it
@@ -366,10 +355,10 @@ application.register('record', class extends Stimulus.Controller {
 
 
 	handleFieldChange(field, event = null) {
-		const ignoreType = field.getAttribute('data-record-ignore');
+		const ignoreType = this.getAttributeElementValue('data-record-ignore', field);
 		
 		// Skip if field is ignored for outgoing events
-		if ( ignoreType === 'true' || ignoreType === 'out' ) {
+		if ( ['true', 'out'].includes(ignoreType) ) {
 			return;
 		}
 
@@ -403,9 +392,7 @@ application.register('record', class extends Stimulus.Controller {
 				// Immediate mode - save on Enter key
 				this.save(field);
 			} else if (
-				event.type === 'change'
-				||
-				event.type === 'blur'
+				['change', 'blur'].includes(event.type)
 			) {
 				// Immediate mode - debounced save
 				this.debounceSave(field);
@@ -416,18 +403,18 @@ application.register('record', class extends Stimulus.Controller {
 
 	processNewElement(element) {
 		// Check if the element itself has data-record-field
-		if (element.hasAttribute('data-record-field')) {
+		if ( element.hasAttribute('data-record-field') ) {
 			this.initializeField(element);
 		}
 		
 		// Check all descendants for data-record-field
-		const fieldElements = element.querySelectorAll('[data-record-field]');
-		fieldElements.forEach(field => {
+		element.querySelectorAll('[data-record-field]').forEach(field => {
 			// Only initialize if not already initialized
-			if (!field.hasAttribute('data-record-before')) {
+			if ( !field.hasAttribute('data-record-before') ) {
 				this.initializeField(field);
 			}
 		});
+		
 	}
 
 	updateRecordDirty(element) {
@@ -665,7 +652,7 @@ application.register('record', class extends Stimulus.Controller {
 
 		fields.forEach(field => {
 			const fieldName = field.getAttribute('data-record-field');
-			const ignoreType = field.getAttribute('data-record-ignore');
+			const ignoreType = this.getAttributeElementValue('data-record-ignore', field);
 			
 			// Include in record unless ignored completely or for input
 			if ( ignoreType !== 'true' && ignoreType !== 'in' ) {
@@ -771,19 +758,18 @@ application.register('record', class extends Stimulus.Controller {
 	}
 
 	runAutoLoads() {
-		const autos = this.getTopLevelMatches(this.element, '[data-record-autoload="true"]', '[data-record-table]');
+		const selector = '[data-record-table][data-record-autoload="true"]';
+		const tables = this.element.matches(selector)
+			? [this.element, ...this.element.querySelectorAll(selector)]
+			: this.element.querySelectorAll(selector);
 
-		autos.forEach(elem => {
-			if (
-				this.element.hasAttribute('data-record-table')
-				||
-				this.element.querySelector('[data-record-id]') !== null
-			) {
-				// reuse canonical bulk load
-				this.requestInitialLoad(elem);
-			}
-		});
+		for ( const table of tables ) {
+			if ( this.ownsRecordTable(table) ) this.runTableElementQuery(table);
+		}
+	}
 
+	ownsRecordTable(table) {
+		return table.closest(`[data-controller~="${this.identifier}"]`) === this.element;
 	}
 
 	getTableElements(element = null, root = this.element) {
@@ -818,12 +804,20 @@ application.register('record', class extends Stimulus.Controller {
 
 	getTableFilters(element = this.element) {
 		const tableElement = this.getTableElement(element);
-		const filters = this.getTopLevelMatches(tableElement, '[data-record-filter]', '[data-record-table]');
+		const filters = Array.from(tableElement.querySelectorAll('[data-record-filter]'))
+			.filter(filterElement => this.getTableElement(filterElement) === tableElement);
 		const filter = {};
 
 		filters.forEach(filterElement => {
 			const filterName = filterElement.getAttribute('data-record-filter');
-			filter[filterName] = this.getFilterValue(filterElement);
+			const value = this.getFilterValue(filterElement);
+			if ( filterElement.getAttribute('data-record-filter-type') === 'number' ) {
+				const number = value === '' || value == null ? NaN : Number(value);
+				// A missing or invalid parent ID should match no rows.
+				filter[filterName] = Number.isFinite(number) ? number : { $in: [] };
+			} else {
+				filter[filterName] = value;
+			}
 		});
 
 		return filter;
@@ -977,6 +971,10 @@ application.register('record', class extends Stimulus.Controller {
 		// If no element provided, try to use the first field or the controller element
 		const triggerElement = element || this.getAllFields()[0] || this.element;
 		const recordElement = this.getRecordElement(triggerElement);
+		
+		const ignoreType = this.getAttributeElementValue('data-record-ignore', recordElement);
+		if (ignoreType === 'out' || ignoreType === 'true') return;
+
 		const recordId = this.getRecordId(triggerElement);
 
 		// Validate record before saving
@@ -984,8 +982,7 @@ application.register('record', class extends Stimulus.Controller {
 		
 		// Mark as sent
 		recordElement.setAttribute('data-record-dirty', 'sent');
-		const fields = recordElement.querySelectorAll('[data-record-field]');
-		fields.forEach(field => {
+		recordElement.querySelectorAll('[data-record-field]').forEach(field => {
 			if ( field.getAttribute('data-record-dirty') === 'unsent' ) {
 				field.setAttribute('data-record-dirty', 'sent');
 			}
@@ -1031,9 +1028,8 @@ application.register('record', class extends Stimulus.Controller {
 	}
 
 	resetElement( element = null ) {
-		const fields = element.querySelectorAll('[data-record-field]');
 		
-		fields.forEach(field => {
+		element.querySelectorAll('[data-record-field]').forEach(field => {
 			const beforeValue = field.getAttribute('data-record-before');
 			this.setFieldValue(field, beforeValue);
 			field.removeAttribute('data-record-dirty');
@@ -1133,7 +1129,7 @@ application.register('record', class extends Stimulus.Controller {
 		if ( channel && channel !== this.getChannel() ) return;
 
 		if ( origin ) {
-			if ( this.element.contains(origin) ) {
+			if ( this.element.contains(origin) && this.ownsRecordTable(origin) ) {
 				tableElement = origin;
 			} else {
 				return;
@@ -1272,7 +1268,7 @@ application.register('record', class extends Stimulus.Controller {
 
 		fields.forEach(field => {
 			const fieldName = field.getAttribute('data-record-field');
-			const ignoreType = field.getAttribute('data-record-ignore');
+			const ignoreType = this.getAttributeElementValue('data-record-ignore', field);
 			
 			// Skip if field is ignored for incoming updates
 			if ( ignoreType === 'true' || ignoreType === 'in' ) {
@@ -1403,7 +1399,7 @@ application.register('record', class extends Stimulus.Controller {
 		// Determine the table element for the provided element (falls back to controller root)
 		const tableElement = this.getTableElement(elem) || this.element;
 		const position = tableElement.getAttribute('data-record-add-position') || 'after';
-		let referenceRecord = tableElement.querySelector('[data-record-id=""]');
+		let [referenceRecord] = this.getTopLevelMatches(tableElement,'[data-record-id=""]','[data-record-table]');
 
 		if ( recordData && typeof recordData === 'object' ) {
 			Object.entries(recordData).forEach(([fieldName, value]) => {
@@ -1424,18 +1420,10 @@ application.register('record', class extends Stimulus.Controller {
 
 		// If no empty record found, determine reference record based on position
 		if ( !referenceRecord ) {
-			let recordElements = tableElement.querySelectorAll('[data-record-id]');
-			if ( recordElements && recordElements.length ) {
-				if ( position === 'before' ) {
-					referenceRecord = recordElements[0];
-				} else {
-					referenceRecord = recordElements[recordElements.length - 1];
-				}
-			} else {
-				// No existing records, append to end
-				tableElement.appendChild(newElement);
-				return newElement;
-			}
+			let recordElements = this.getTopLevelMatches(tableElement, '[data-record-id]', '[data-record-table]');
+			referenceRecord = position === 'before'
+				? recordElements[0]
+				: recordElements[recordElements.length - 1];
 		}
 
 		if ( !referenceRecord ) {
@@ -1450,7 +1438,22 @@ application.register('record', class extends Stimulus.Controller {
 		}
 
 		const detail = this.getEventDetail(newElement);
-		
+
+		// Embedded rows take precedence over a child table's own query.
+		const childTables = this.getTopLevelMatches(newElement, '[data-record-table]');
+		for ( const childTable of childTables ) {
+			if ( !this.ownsRecordTable(childTable) ) continue;
+
+			const key = childTable.getAttribute('data-record-table');
+			const children = recordData?.[key];
+			if ( Array.isArray(children) ) {
+				const rows = children.map(child => ({ id: child.id, record: child }));
+				this.load(rows, true, childTable);
+			} else if ( id && childTable.getAttribute('data-record-autoload') === 'true' ) {
+				this.runTableElementQuery(childTable);
+			}
+		}
+
 		// Only fire 'added' event if this is a real record with an ID or data
 		// Don't fire for empty "add" records (id="" and no field values)
 		if ( id || this.hasFieldValues(newElement) ) {
@@ -1483,22 +1486,14 @@ application.register('record', class extends Stimulus.Controller {
 
 	load(array = [], clearExisting = true, element = null) {
 		element = element || this.element;
-		const emptyRecord = element.querySelector('[data-record-id=""]');
+		const records = this.getTopLevelMatches(element, '[data-record-id]', '[data-record-table]');
+		const emptyRecord = records.find(row => row.getAttribute('data-record-id') === '');
 		if ( clearExisting ) {
-			element.querySelectorAll('[data-record-id]').forEach(element => {
-				if ( element !== emptyRecord ) {
-					element.remove();
+			records.forEach(row => {
+				if ( row !== emptyRecord ) {
+					row.remove();
 				}
 			});
-		}
-		if ( emptyRecord ) {
-			const position = this.element.getAttribute('data-record-add-position') || 'after';
-			const item = { record: {}, id: '' };
-			if ( position === 'before' ) {
-				array.unshift(item);
-			} else {
-				array.push(item);
-			}
 		}
 		
 		// First, update existing records
@@ -1513,15 +1508,24 @@ application.register('record', class extends Stimulus.Controller {
 			}
 		});
 
-		// Determine container for insertion: keep default controller element
-		this.insertRecordElements(element, array.reverse());
+		const position = element.getAttribute('data-record-add-position') || 'after';
+		emptyRecord?.remove();
+
+		const rowsToInsert = position === 'before' ? [...array].reverse() : array;
+		this.insertRecordElements(element, rowsToInsert);
 
 		if ( emptyRecord ) {
-			emptyRecord.remove();
+			if ( position === 'before' ) {
+				element.prepend(emptyRecord);
+			} else {
+				element.append(emptyRecord);
+			}
 		}
 
+		this.ensureAddRecord(element);
+
 		const detail = this.getEventDetail();
-		detail.count = array.length - (emptyRecord ? 1 : 0); // Don't count the add row
+		detail.count = array.length;
 
 		// Dispatch loaded event
 		this.dispatch('loaded', {
