@@ -34,6 +34,8 @@ application.register('record', class extends Stimulus.Controller {
 		});
 
 		this.removeEventListeners();
+		this.generatedStatus?.remove();
+		this.generatedStatus = null;
 
 		// Clean up mutation observers (container + per-table)
 		if ( this.observers ) {
@@ -50,6 +52,26 @@ application.register('record', class extends Stimulus.Controller {
 		this.debounceTimeouts.forEach(timeout => clearTimeout(timeout));
 		this.debounceTimeouts.clear();
 
+	}
+
+	busy(isBusy, element = this.element) {
+		const controllers = new Set(
+			(element.dataset.busywith ?? '').split(/\s+/).filter(Boolean)
+		);
+
+		if ( isBusy ) {
+			controllers.add(this.identifier);
+		} else {
+			controllers.delete(this.identifier);
+		}
+
+		if ( controllers.size ) {
+			element.dataset.busywith = [...controllers].join(' ');
+		} else {
+			delete element.dataset.busywith;
+		}
+
+		element.setAttribute('aria-busy', controllers.size ? 'true' : 'false');
 	}
 
 	// Set up before and listeners for all fields
@@ -417,9 +439,50 @@ application.register('record', class extends Stimulus.Controller {
 		
 	}
 
+	showStatus(message, tableName = null) {
+		let status = this.hasStatusTarget ? this.statusTarget : this.generatedStatus;
+		const key = tableName ?? '';
+
+		// Ensure that we have a status element
+		if ( !status ) {
+			if ( !message ) return;
+
+			status = document.createElement('div');
+			status.setAttribute('role', 'status');
+			this.generatedStatus = status;
+
+			if ( this.element.matches('table, thead, tbody, tfoot, tr') ) {
+				this.element.closest('table').before(status);
+			} else if ( this.element.matches('ul, ol') ) {
+				this.element.before(status);
+			} else {
+				this.element.prepend(status);
+			}
+		}
+
+		let paragraph = Array.from(status.children).find(child =>
+			child.matches('p')
+			&&
+			child.getAttribute('data-record-status') === key
+		);
+
+		if ( !message ) {
+			paragraph?.remove();
+			return;
+		}
+
+		if ( !paragraph ) {
+			paragraph = document.createElement('p');
+			paragraph.setAttribute('data-record-status', key)
+			status.append(paragraph);
+		}
+
+		paragraph.textContent = message;
+	}
+
 	updateRecordDirty(element) {
 		const recordElement = this.getRecordElement(element);
-		const fields = recordElement.querySelectorAll('[data-record-field]');
+		const fields = this.getFields(recordElement);
 		let dirty = '';
 		let hasSent = false;
 		let hasUnsent = false;
@@ -731,11 +794,20 @@ application.register('record', class extends Stimulus.Controller {
 
 	runTableElementQuery(tableElement) {
 		const filter = this.getLoadFilter(tableElement);
+		let sort;
+
+		try {
+			sort = this.getLoadSort(tableElement);
+		} catch (error) {
+			console.warn(`Invalid sort for record table "${this.getTable(tableElement)}".`, error);
+			return;
+		}
 		this.dispatch('query', {
 			detail: {
 				channel: this.getChannel(),
 				table: this.getTable(tableElement),
 				filter,
+				sort,
 				origin: tableElement
 			},
 			prefix: 'record:ui'
@@ -802,6 +874,85 @@ application.register('record', class extends Stimulus.Controller {
 		return filter;
 	}
 
+	getLoadSort(element = null) {
+		const elem = element || this.element;
+		const tableElement = this.getTableElement(elem);
+		const sortAttr = (tableElement).getAttribute('data-record-sort');
+		let aSort = [];
+
+		if ( sortAttr ) {
+			aSort = this.parseSortAttr(sortAttr);
+		}
+
+		const sort = [...aSort, ...this.getTableSorts(elem)];
+		sort.forEach(entry => this.validateSortEntry(entry));
+		
+		return sort;
+	}
+	 
+		parseSortAttr(sortAttr) {
+			const fieldNamePattern = /^[A-Za-z_][\w.-]*$/;
+			const text = sortAttr.trim();
+
+			if ( !text ) return [];
+			
+			//If sort is a plain field, use that.
+			let parsed = fieldNamePattern.test(text) && !['true', 'false', 'null'].includes(text)
+				? text
+				: JSON.parse(text);
+			
+			//For a plain text field, put it in a struct with an ascending direction
+			if (
+				typeof parsed === 'string'
+				&&
+				fieldNamePattern.test(parsed)
+			) {
+				parsed = { [parsed]: 'asc' };
+			}
+
+			//For a simple struct, turn it into an array
+			if (
+				parsed
+				&&
+				typeof parsed === 'object'
+				&&
+				!Array.isArray(parsed)
+				&&
+				Object.keys(parsed).length === 1
+			) {
+				parsed = [parsed];
+			}
+
+			//Throw an exception if the above steps don't result in an array.
+			if ( !Array.isArray(parsed) ) {
+				throw new Error('Expected a sort field, a single-field object, or an array.');
+			}
+
+			return parsed;
+		}
+
+		validateSortEntry(entry) {
+			if ( !entry || typeof entry !== 'object' || Array.isArray(entry) ) {
+				throw new Error('Each sort entry must be an object with one field.');
+			}
+
+			const fields = Object.keys(entry);
+			if ( fields.length !== 1 ) {
+				throw new Error('Each sort entry must specify exactly one field.');
+			}
+
+			const [field] = fields;
+			if ( !/^[A-Za-z_][\w.-]*$/.test(field) ) {
+				throw new Error(`Invalid sort field "${field}".`);
+			}
+
+			const direction = entry[field];
+			if ( direction !== 'asc' && direction !== 'desc' ) {
+				throw new Error(`Sort direction for "${field}" must be "asc" or "desc".`);
+			}
+
+		}
+
 	getTableFilters(element = this.element) {
 		const tableElement = this.getTableElement(element);
 		const filters = Array.from(tableElement.querySelectorAll('[data-record-filter]'))
@@ -821,6 +972,21 @@ application.register('record', class extends Stimulus.Controller {
 		});
 
 		return filter;
+	}
+
+	getTableSorts(element = this.element) {
+		const tableElement = this.getTableElement(element);
+		const sorts = Array.from(tableElement.querySelectorAll('[data-record-sort]'))
+			.filter(sortElement => this.getTableElement(sortElement) === tableElement);
+		const sort = [];
+
+		sorts.forEach(sortElement => {
+			const sortName = sortElement.getAttribute('data-record-sort');
+			const direction = this.getFieldValue(sortElement).trim() || 'asc';
+			sort.push({ [sortName]: direction });
+		});
+
+		return sort;
 	}
 
 	findMatchingRecordAncestor(filterElement) {
@@ -1059,11 +1225,15 @@ application.register('record', class extends Stimulus.Controller {
 		this.boundAddHandler = this.handleDataAdd.bind(this);
 		this.boundDeleteHandler = this.handleDataDelete.bind(this);
 		this.boundLoadHandler = this.handleDataLoad.bind(this);
+		this.boundErrorHandler = this.handleDataError.bind(this);
+		this.boundPendingHandler = this.handleDataPending.bind(this);
 
 		document.addEventListener('record:data:update', this.boundUpdateHandler);
 		document.addEventListener('record:data:add', this.boundAddHandler);
 		document.addEventListener('record:data:delete', this.boundDeleteHandler);
 		document.addEventListener('record:data:load', this.boundLoadHandler);
+		document.addEventListener('record:data:error', this.boundErrorHandler);
+		document.addEventListener('record:data:pending', this.boundPendingHandler);
 
 		// Set up sort event listener if configured
 		if ( this.element.getAttribute('data-record-sort-detection') === 'event' ) {
@@ -1085,17 +1255,21 @@ application.register('record', class extends Stimulus.Controller {
 		if ( this.boundLoadHandler ) {
 			document.removeEventListener('record:data:load', this.boundLoadHandler);
 		}
+		if ( this.boundErrorHandler ) {
+			document.removeEventListener('record:data:error', this.boundErrorHandler)
+		}
+		if ( this.boundPendingHandler ) {
+			document.removeEventListener('record:data:pending', this.boundPendingHandler)
+		}
+		
 	}
 
 	handleDataUpdate(event) {
 		const { table, id, record } = event.detail;
-
-		let targetElement;
-		if ( this.element.getAttribute('data-record-addmissing') === 'true' ) {
-			targetElement = this.findOrCreateRecordElement(table, id, record);
-		} else {
-			targetElement = this.findRecordElement(table, id);
-		}
+		const addMissing = this.element.getAttribute('data-record-addmissing') === 'true';
+		const targetElement = addMissing
+			? this.findOrCreateRecordElement(table, id, record)
+			: this.findRecordElement(table, id);
 		if ( !targetElement ) return;
 
 		this.updateRecordFromData(targetElement, record);
@@ -1159,6 +1333,9 @@ application.register('record', class extends Stimulus.Controller {
 			// Use load() method which handles add row positioning
 			this.load(recordArray, true, tableElement);
 
+			this.showStatus('',table);
+			this.busy(false, tableElement);
+
 			return;
 		}
 		
@@ -1177,6 +1354,40 @@ application.register('record', class extends Stimulus.Controller {
 		
 		// Log warning if neither format found
 		console.warn('record:data:load event had no valid record or records', event.detail);
+	}
+
+	handleDataError(event) {
+		const { origin, table, channel, message } = event.detail ?? {};
+
+		//Ignore errors from another record controller.
+		if ( channel && channel !== this.getChannel() ) return;
+		if ( origin && !this.ownsRecordTable(origin) ) return;
+		if ( !origin && table && !this.hasTable(table) ) return;
+		
+		if ( origin ) {
+			this.busy(false, origin);
+		}
+
+		this.showStatus(message ?? (table ? `Could not load ${table}.` : 'Record data is unavailable.'), table);
+		
+	}
+
+	handleDataPending(event) {
+		const { origin } = event.detail ?? {};
+		if ( !origin || !this.ownsRecordTable(origin) ) return;
+
+		this.busy(true, origin);
+
+	}
+
+	hasTable(tableName) {
+		const tables = [this.element, ...this.element.querySelectorAll('[data-record-table]')];
+		const ownsTable = tables.some(element =>
+			element.getAttribute('data-record-table') === tableName
+			&&
+			this.ownsRecordTable(element)
+		);
+		return ownsTable;
 	}
 
 	findRecordElement(table, id) {
@@ -1263,36 +1474,40 @@ application.register('record', class extends Stimulus.Controller {
 	}
 
 	updateRecordFromData(targetElement, record) {
-		const fields = targetElement.querySelectorAll('[data-record-field]');
-		let hasUnsentChanges = false;
 
-		fields.forEach(field => {
+		for ( const field of this.getFields(targetElement) ) {
 			const fieldName = field.getAttribute('data-record-field');
 			const ignoreType = this.getAttributeElementValue('data-record-ignore', field);
-			
-			// Skip if field is ignored for incoming updates
-			if ( ignoreType === 'true' || ignoreType === 'in' ) {
-				return;
-			}
-			
-			if ( record.hasOwnProperty(fieldName) || record.hasOwnProperty(fieldName.toLowerCase()) ) {
-				const newValue = record[fieldName] || record[fieldName.toLowerCase()] || '';
-				this.setFieldValue(field, newValue);
-				field.setAttribute('data-record-before', newValue);
-				
-				// Clear dirty state if it was sent
-				if ( field.getAttribute('data-record-dirty') === 'sent' ) {
-					field.removeAttribute('data-record-dirty');
-				} else if ( field.getAttribute('data-record-dirty' ) === 'unsent') {
-					hasUnsentChanges = true;
-				}
-			}
-		});
+			if ( ignoreType === 'true' || ignoreType === 'in' ) continue;
+			const key = Object.hasOwn(record, fieldName)
+            	? fieldName
+            	: fieldName.toLowerCase();
+        	if ( !Object.hasOwn(record, key) ) continue;
 
-		// Clear record dirty state if no unsent changes remain
-		if ( !hasUnsentChanges && targetElement.getAttribute('data-record-dirty') === 'sent' ) {
-			targetElement.removeAttribute('data-record-dirty');
+			const previousValue = field.getAttribute('data-record-before') ?? '';
+			const currentValue = String(this.getFieldValue(field) ?? '');
+			const incomingValue = String(record[key] ?? '');
+
+			// Apply the stored value if the user hasn't edited this field.
+			if ( currentValue === previousValue && currentValue !== incomingValue ) {
+				this.setFieldValue(field, incomingValue);
+			}
+
+			// Remember what is in the remote data, even if the input keeps a local edit.
+			field.setAttribute('data-record-before', incomingValue);
+
+			const displayedValue = String(this.getFieldValue(field) ?? '');
+
+			if ( displayedValue === incomingValue ) {
+				field.removeAttribute('data-record-dirty');
+			} else {
+				field.setAttribute('data-record-dirty', 'unsent');
+			}
+			
 		}
+
+		this.updateRecordDirty(targetElement);
+
 	}
 
 	createRecordFromTemplate(element = null,excludeElement = null) {
@@ -1698,4 +1913,3 @@ application.register('record', class extends Stimulus.Controller {
 	}
 
 });
-
