@@ -313,7 +313,7 @@
 
 	<h2>Incoming events</h2>
 
-	<p>The controller listens for document-level data events to update its DOM from an external data source.</p>
+	<p>The controller listens on <code>document</code> for these events. Payloads are passed in <code>event.detail</code>. See the <a href="bridge-documentation.html">Record Bridge Guide</a> for request and response flows.</p>
 
 	<table class="evts">
 		<thead>
@@ -327,44 +327,76 @@
 			<tr>
 				<td>record:data:update</td>
 				<td>
-					channel: (string)<br>
 					table: (string)<br>
 					id: (string)<br>
 					record: (object)
 				</td>
 				<td>
-					Update an existing record's DOM fields from provided data.
+					Emitted to update a record's fields while preserving local edits. With <code>data-record-addmissing="true"</code> on the controller, a missing row can also be created.
 				</td>
 			</tr>
 			<tr>
 				<td>record:data:add</td>
 				<td>
-					channel: (string)<br>
 					table: (string)<br>
 					id: (string)<br>
 					record: (object)
 				</td>
 				<td>
-					Add (or find and convert) a record element for the given id and populate it with the provided data.
+					Emitted to add (or find and convert) a record element for the given id and populate it with the provided data.
 				</td>
 			</tr>
 			<tr>
 				<td>record:data:delete</td>
 				<td>
-					channel: (string)<br>
 					table: (string)<br>
 					id: (string)
 				</td>
 				<td>
-					Remove a record element matching the given id.
+					Emitted to remove a record element matching the given id.
 				</td>
+			</tr>
+			<tr>
+				<td>record:data:load</td>
+				<td>
+					channel: (string, optional)<br>
+					table: (string)<br>
+					origin: (Element, optional)<br>
+					records: (array, bulk load)<br>
+					record: (object, single-record load)
+				</td>
+				<td>Emitted to replace the target table's rows with a bulk result, including an empty array, or insert a single record. Bulk entries can be <code>{ id, record }</code> pairs or raw record objects. Bulk success clears the table's busy state and status message.</td>
+			</tr>
+			<tr>
+				<td>record:data:pending</td>
+				<td>
+					origin: (Element)
+				</td>
+				<td>Emitted to mark the originating element busy if its nearest record controller owns it.</td>
+			</tr>
+			<tr>
+				<td>record:data:error</td>
+				<td>
+					channel: (string, optional)<br>
+					table: (string, optional)<br>
+					origin: (Element, optional)<br>
+					message: (string, optional)
+				</td>
+				<td>Emitted to show a status message for a matching request. If supplied, the owned origin has its busy state cleared. The controller supplies a default message when needed.</td>
+			</tr>
+			<tr>
+				<td>record:ui:sorted</td>
+				<td>
+					element: (Element, optional)
+				</td>
+				<td>Emitted after sorting. With <code>data-record-sort-detection="event"</code> enabled, the controller reports the record order for the element's table. The element defaults to the controller root. Pass a detail object even when omitting the element.</td>
 			</tr>
 		</tbody>
 	</table>
 
 	<h2>Outgoing events</h2>
 
-	<p>These events are dispatched by the controller to signal UI changes. Most UI events are prefixed with <code>record:ui:</code>.</p>
+	<p>The controller dispatches these events to request data operations or report UI changes. See the <a href="bridge-documentation.html">Record Bridge Guide</a> for integration examples.</p>
 
 	<table class="evts">
 		<thead>
@@ -383,7 +415,8 @@
 					id: (string)<br>
 					field: (string)<br>
 					before: (string)<br>
-					after: (string)
+					after: (string)<br>
+					element: (Element)
 				</td>
 				<td>
 					Emitted when a field value changes. Useful to update external save indicators.
@@ -397,7 +430,7 @@
 					id: (string)<br>
 					record: (object)<br>
 					form: (object)<br>
-					table, id, element
+					element: (Element)
 				</td>
 				<td>
 					Emitted when an existing record is saved/updated; includes the collected record and form serialization.
@@ -408,12 +441,13 @@
 				<td>
 					channel: (string)<br>
 					table: (string)<br>
+					id: (empty string)<br>
 					record: (object)<br>
 					form: (object)<br>
-					table, id, element
+					element: (Element)
 				</td>
 				<td>
-					Emitted when a new record is created (before the element receives an id).
+					Emitted when an unsaved record is submitted for creation.
 				</td>
 			</tr>
 			<tr>
@@ -422,9 +456,10 @@
 					channel: (string)<br>
 					table: (string)<br>
 					id: (string)<br>
+					element: (Element)
 				</td>
 				<td>
-					Emitted when a record is deleted from the DOM.
+					Emitted before the controller removes a record from the DOM.
 				</td>
 			</tr>
 			<tr>
@@ -432,18 +467,72 @@
 				<td>
 					channel: (string)<br>
 					table: (string)<br>
-					record: (object)<br>
-					form: (object)<br>
+					id: (string)<br>
+					element: (Element)
 				</td>
 				<td>
-					Emitted after a new element is inserted into the DOM.
+					Emitted after inserting an element with an ID or a nonblank field value.
 				</td>
 			</tr>
 			<tr>
-				<td>record:disconnected</td>
-				<td></td>
+				<td>record:ui:updated</td>
 				<td>
-					Emitted when the controller is disconnected from the DOM (dispatched with prefix <code>record</code>).
+					channel: (string)<br>
+					table: (string)<br>
+					id: (string)<br>
+					element: (Element)
+				</td>
+				<td>Emitted when an observed <code>data-record-id</code> attribute changes.</td>
+			</tr>
+			<tr>
+				<td>record:ui:query</td>
+				<td>
+					channel: (string)<br>
+					table: (string)<br>
+					filter: (object)<br>
+					sort: (array)<br>
+					origin: (Element)
+				</td>
+				<td>Emitted to request rows for a table with the computed filter and sort order.</td>
+			</tr>
+			<tr>
+				<td>record:ui:load</td>
+				<td>
+					channel: (string)<br>
+					table: (string)<br>
+					id: (string)<br>
+					origin: (Element)
+				</td>
+				<td>Emitted to request a single row by ID, for example when an empty row receives an ID with autoload enabled.</td>
+			</tr>
+			<tr>
+				<td>record:ui:loaded</td>
+				<td>
+					channel: (string)<br>
+					count: (number, bulk load only)<br>
+					table: (string, single-record load only)<br>
+					id: (string, single-record load only)
+				</td>
+				<td>Emitted after the controller processes a load. The bulk count is the number of supplied rows.</td>
+			</tr>
+			<tr>
+				<td>record:ui:sort</td>
+				<td>
+					channel: (string)<br>
+					table: (string)<br>
+					id: (string)<br>
+					element: (Element)<br>
+					order: (array)
+				</td>
+				<td>Emitted to report the nonempty IDs of the table's direct record children in DOM order.</td>
+			</tr>
+			<tr>
+				<td>record:disconnected</td>
+				<td>
+					channel: (string)
+				</td>
+				<td>
+					Emitted when the controller is disconnected from the DOM.
 				</td>
 			</tr>
 		</tbody>
@@ -467,13 +556,12 @@
 				<td>
 					channel: (string)<br>
 					table: (string)<br>
-					id: (string)<br>
 					record: (object)<br>
 					form: (object)<br>
 					element: (Element)
 				</td>
 				<td>
-					Fired on a record element when its data are collected. Listeners can augment <code>detail.record</code> or <code>detail.form</code> before it is returned by the controller.
+					Emitted on a record element when its data are collected. Listeners can augment <code>detail.record</code> or <code>detail.form</code> before it is returned by the controller.
 				</td>
 			</tr>
 		</tbody>
@@ -528,6 +616,12 @@
 				<td>Array</td>
 				<td>element (optional)</td>
 				<td>Returns an array of record ids in DOM order for the controller's table scope.</td>
+			</tr>
+			<tr>
+				<td>showStatus</td>
+				<td></td>
+				<td>message, tableName = null</td>
+				<td>Set a plain-text status message for a table, or a controller-wide message when the table name is omitted. Pass an empty string to clear that message. The controller creates a <code>role="status"</code> container as needed and removes it on disconnect.</td>
 			</tr>
 		</tbody>
 	</table>
@@ -595,7 +689,7 @@
 	<ul>
 		<li><strong>Merging</strong> — the controller merges table-level JSON and dynamic filter inputs; dynamic inputs override keys from JSON.</li>
 		<li><strong>Used for initial load</strong> — <code>requestInitialLoad</code> calls <code>getLoadFilter</code> and dispatches a
-			<code>record:ui:query</code> (detail: { table, filter }). The data bridge or application should accept this filter
+			<code>record:ui:query</code> with <code>{ channel, table, filter, sort, origin }</code>. The data bridge or application should accept this filter
 			and return matching records.</li>
 		<li><strong>Bulk vs per-row</strong> — table-level filters are intended for bulk queries. Per-row loads (by id) are supported
 			separately; they typically do not use the table-level filter object unless your bridge expects it.</li>
